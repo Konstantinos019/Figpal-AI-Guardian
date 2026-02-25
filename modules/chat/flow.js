@@ -1,18 +1,27 @@
 // modules/chat/flow.js
 // Chat flow orchestrator: user msg → commands → context → AI → render.
 // Listens: 'user-message' event
-// Exports: FigPal.flow = { handleUserMessage }
+// Exports: window.FigPal.flow = { handleUserMessage }
 (function () {
     'use strict';
 
     const FP = window.FigPal;
 
     // ─── Handle User Message ─────────────────────────────────────────────
+    // ─── Helpers ─────────────────────────────────────────────────────────
+    const withTimeout = (promise, ms, timeoutValue = null) => {
+        return Promise.race([
+            promise,
+            new Promise(resolve => setTimeout(() => resolve(timeoutValue), ms))
+        ]);
+    };
+
+    // ─── Handle User Message ─────────────────────────────────────────────
     async function handleUserMessage(text, specificResponse) {
         // 0. Handle command creation definition phase
         if (FP.state.awaitingCommandDef) {
             const cmdName = FP.state.awaitingCommandDef;
-            FP.commands.tryHandle(`FIX:SAVE_CUSTOM_CMD|${cmdName}`, text);
+            FP.commands.tryHandle(`FIX: SAVE_CUSTOM_CMD | ${cmdName} `, text);
             return;
         }
 
@@ -22,7 +31,7 @@
         // 🛡️ Slash Shield: Block unknown commands from reaching AI
         if (text.startsWith('/')) {
             const cmd = text.split(' ')[0];
-            FP.chat.addMessage(`⚠️ **Unknown Command:** \`${cmd}\`\n\nWould you like to create this command? If so, tell me what it should do!\n\n[[Action:Create]] [Create ${cmd}:FIX:START_CREATE_CMD|${cmd}]`, 'bot');
+            FP.chat.addMessage(`⚠️ ** Unknown Command:** \`${cmd}\`\n\nWould you like to create this command? If so, tell me what it should do!\n\n[[Action:Create]] [Create ${cmd}:FIX:START_CREATE_CMD|${cmd}]`, 'bot');
             return;
         }
 
@@ -42,13 +51,19 @@
 
             if (isConnected) {
                 try {
-                    console.log('FigPal Flow: Requesting fresh selection fetch from Bridge...');
-                    context = await FP.pluginBridge.getSelection();
+                    console.log('FigPal Flow: Requesting fresh selection fetch from Bridge (5s timeout)...');
+                    context = await withTimeout(FP.pluginBridge.getSelection(), 5000, null);
+
                     if (context && context.length > 0) {
                         FP.state.selectedNodeId = context[0].id;
                         console.log('FigPal Flow: Syncing selectedNodeId from fresh Bridge fetch:', FP.state.selectedNodeId);
+                    } else if (isConnected) {
+                        console.warn('FigPal Flow: Context acquisition timed out or returned empty. Falling back to cache.');
+                        if (FP.state.pluginSelection && FP.state.pluginSelection.length > 0) {
+                            context = FP.state.pluginSelection;
+                        }
                     }
-                    console.log('FigPal Flow: Fresh fetch successful ✅');
+                    console.log('FigPal Flow: Context cycle complete.');
                 } catch (e) {
                     console.warn('FigPal Flow: Plugin bridge fresh fetch failed, falling back to cache...', e);
                     // Fallback to cache if request fails
@@ -105,11 +120,20 @@
             console.log('FigPal Flow: Building prompt for Extension Brain...');
 
             let response;
+            let updateStatus = null;
+
             if (specificResponse) {
                 response = specificResponse;
             } else {
                 // Unified: Always build a string prompt and send to our internal fetch client
-                const prompt = FP.ai.buildPrompt(text, context, FP.state.chatHistory, isConnected);
+                const prompt = FP.ai.buildPrompt(text, specificResponse ? null : null, FP.state.chatHistory, isConnected);
+
+                // Track status updates
+                updateStatus = (status) => {
+                    if (msgDiv) msgDiv.textContent = status;
+                };
+                FP.on('ai-status', updateStatus);
+
                 response = await FP.ai.sendToAI(prompt);
             }
 
@@ -143,9 +167,17 @@
             if (msgDiv) {
                 msgDiv.classList.remove('thinking');
                 msgDiv.classList.add('error');
-                msgDiv.innerHTML = `<strong>⚠️ something went wrong</strong><br>${err.message}`;
+                let extraHint = '';
+                if (err.message.includes('429') || err.message.toLowerCase().includes('quota')) {
+                    extraHint = '<br><small>💡 Tip: You hit your rate limit. Try switching to a different model (like Gemini 1.5 Flash) or wait a minute.</small>';
+                }
+                msgDiv.innerHTML = `<strong>⚠️ something went wrong</strong><br>${err.message}${extraHint}`;
             }
         } finally {
+            // Cleanup status listener
+            if (updateStatus) {
+                FP.off('ai-status', updateStatus);
+            }
             FP.emit('ai-thinking', false);
         }
     }

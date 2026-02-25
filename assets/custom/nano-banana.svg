@@ -1,0 +1,20 @@
+<svg width="128" height="128" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+  <!-- Stem -->
+  <rect x="11" y="2" width="2" height="3" fill="#6B4F35" />
+
+  <!-- Body -->
+  <rect x="10" y="4" width="2" height="2" fill="#FDE047" />
+  <rect x="8" y="5" width="2" height="2" fill="#FDE047" />
+  <rect x="6" y="6" width="3" height="2" fill="#FDE047" />
+  <rect x="4" y="7" width="3" height="3" fill="#FDE047" />
+  <rect x="4" y="9" width="3" height="3" fill="#FDE047" />
+  <rect x="5" y="11" width="3" height="2" fill="#FDE047" />
+  <rect x="7" y="12" width="2" height="2" fill="#FDE047" />
+
+  <!-- Shine/Highlight -->
+  <rect x="5" y="8" width="1" height="1" fill="#FEF08A" />
+  <rect x="5" y="10" width="1" height="1" fill="#FEF08A" />
+  
+  <!-- Tip -->
+  <rect x="4" y="12" width="1" height="1" fill="#1F2937" />
+</svg>

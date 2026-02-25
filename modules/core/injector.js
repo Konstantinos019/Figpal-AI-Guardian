@@ -464,13 +464,13 @@
 
         // ─── Listen for thinking state → toggle buttons ──────────────────
         FP.on('ai-thinking', (isThinking) => {
-            toggleInputState(chatBubble, isThinking);
-
             // Toggle class for CSS scaling
-            if (isThinking) {
-                FP.state.elements.follower.classList.add('thinking');
-            } else {
-                FP.state.elements.follower.classList.remove('thinking');
+            if (FP.state.elements.follower) {
+                if (isThinking) {
+                    FP.state.elements.follower.classList.add('thinking');
+                } else {
+                    FP.state.elements.follower.classList.remove('thinking');
+                }
             }
         });
 

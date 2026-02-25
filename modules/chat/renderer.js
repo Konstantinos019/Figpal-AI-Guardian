@@ -22,7 +22,7 @@
 
         // 1. Entity Chips: [Type:Name]
         html = html.replace(/\[(Frame|Component|Instance|Text|Image|Section|Group):([^\]]+)\]/g, (match, type, name) => {
-            const upperType = type.toUpperCase();
+            const upperType = (type || 'FRAME').toUpperCase();
             const icon = ICONS[upperType] || ICONS.FRAME;
             return `<span class="figpal-chip type-${type.toLowerCase()}">${icon} ${name.trim()}</span>`;
         });
@@ -240,7 +240,10 @@
 
         const msgDiv = document.createElement('div');
         msgDiv.classList.add('figpal-message', sender);
-        if (isThinking) msgDiv.classList.add('thinking');
+        if (isThinking) {
+            msgDiv.classList.add('thinking');
+            msgDiv.textContent = typeof text === 'string' && text !== 'EXECUTING_TOOL' ? text : 'Thinking... 🧠';
+        }
         if (isError) msgDiv.classList.add('error');
         if (text === 'EXECUTING_TOOL') {
             msgDiv.classList.add('thinking', 'executing');

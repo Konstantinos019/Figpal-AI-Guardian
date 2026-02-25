@@ -7,8 +7,6 @@
 
     const FP = window.FigPal;
 
-
-
     // Defensive: Ensure utils exist even if module failed to load
     FP.utils = FP.utils || {};
     if (!FP.utils.escapeHTML) {
@@ -36,9 +34,10 @@
             console.error('FigPal Setup: FP.ai or PROVIDERS missing', FP.ai);
             return [{ value: 'error', label: 'Error: Module Loading...' }];
         }
-        return Object.keys(FP.ai.PROVIDERS).map(key => ({
+        const PROVIDERS = FP.ai.PROVIDERS;
+        return Object.keys(PROVIDERS).map(key => ({
             value: key,
-            label: FP.ai.PROVIDERS[key].name || key,
+            label: PROVIDERS[key].name || key,
         }));
     }
 
@@ -56,7 +55,6 @@
                     .figpal-setup h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: #0D99FF; display: flex; align-items: center; gap: 6px; }
                     .figpal-setup p { margin: 0 0 12px; font-size: 11px; color: #666; line-height: 1.3; }
                     
-                    /* Compact Form Elements */
                     .figpal-setup-select, .figpal-setup-input { 
                         width: 100%; height: 28px; 
                         background: #fff; border: 1px solid #e5e5e5; 
@@ -73,7 +71,6 @@
                         letter-spacing: 0.05em; color: #888; 
                     }
                     
-                    /* Primary Button */
                     .figpal-setup-btn {
                         width: 100%; height: 28px; background: #0D99FF; border: none; border-radius: 4px; 
                         color: #fff; font-size: 11px; font-weight: 500; cursor: pointer; margin-top: 8px;
@@ -82,15 +79,12 @@
                     .figpal-setup-btn:hover { background: #007be5; }
                     .figpal-setup-btn:disabled { opacity: 0.6; cursor: not-allowed; }
                     
-                    /* Key List Area */
                     .figpal-key-list { margin-top: 12px; border-top: 1px solid #f0f0f0; padding-top: 8px; }
                     
-                    /* Add Section */
                     .figpal-setup-add-section { 
                         margin-top: 12px; background: #f9f9f9; padding: 10px; border-radius: 6px; border: 1px solid #eee; 
                     }
 
-                    /* Dark Mode Support (injected by higher level, but keeping basic support here in case) */
                     @media (prefers-color-scheme: dark) {
                         .figpal-setup { color: #fff; }
                         .figpal-setup p { color: #aaa; }
@@ -110,7 +104,12 @@
                     </select>
                 </div>
 
-                <!-- Model selection removed as keys are universal -->
+                <div style="margin-bottom: 8px;">
+                    <label>Preferred Model</label>
+                    <select id="figpal-setup-model" class="figpal-setup-select">
+                        <!-- Populated dynamically -->
+                    </select>
+                </div>
 
                 <div class="figpal-key-list">
                     <!-- Keys will be injected here -->
@@ -127,56 +126,55 @@
                     </div>
                 </div>
             </div>
-
         `;
 
         const { msgDiv } = FP.chat.addMessage('', 'bot', false, true);
         if (!msgDiv) return;
 
-        // Render immediately (no typing animation for forms)
         msgDiv.innerHTML = setupContent;
 
-        // Execute immediately
+        const PROVIDERS = FP.ai.PROVIDERS;
+
         (function () {
             const providerSelect = msgDiv.querySelector('#figpal-setup-provider');
             const keyInput = msgDiv.querySelector('#figpal-setup-key');
             const aliasInput = msgDiv.querySelector('#figpal-setup-alias');
             const saveBtn = msgDiv.querySelector('#figpal-setup-save');
+            const modelSelect = msgDiv.querySelector('#figpal-setup-model');
 
-            if (!providerSelect || !keyInput || !aliasInput || !saveBtn) {
-                console.error('FigPal Setup: One or more elements missing from setupContent', {
-                    providerSelect: !!providerSelect,
-                    keyInput: !!keyInput,
-                    aliasInput: !!aliasInput,
-                    saveBtn: !!saveBtn
+            if (providerSelect && keyInput && aliasInput && saveBtn) {
+                function updateModels() {
+                    const p = providerSelect.value.toLowerCase();
+                    const cfg = PROVIDERS[p];
+                    if (cfg && modelSelect) {
+                        const current = FP.state.selectedModel || cfg.models[0];
+                        modelSelect.innerHTML = cfg.models.map(m =>
+                            `<option value="${m}" ${m === current ? 'selected' : ''}>${m}</option>`
+                        ).join('');
+                    }
+                }
+
+                updateModels();
+                providerSelect.addEventListener('change', updateModels);
+
+                if (modelSelect) {
+                    modelSelect.addEventListener('change', () => {
+                        FP.state.selectedModel = modelSelect.value;
+                        chrome.storage.sync.set({ selectedModel: modelSelect.value });
+                        chrome.storage.local.set({ selectedModel: modelSelect.value });
+                    });
+                }
+
+                [keyInput, aliasInput].forEach(el => {
+                    if (!el) return;
+                    el.addEventListener('keydown', (e) => e.stopPropagation());
+                    el.addEventListener('paste', (e) => e.stopPropagation());
+                    el.addEventListener('contextmenu', (e) => e.stopPropagation());
                 });
-                return;
-            }
 
-            // 1. Suppression: prevent Figma from stealing shortcuts/paste
-            [keyInput, aliasInput].forEach(el => {
-                if (!el) return;
-                el.addEventListener('keydown', (e) => {
-                    // ALWAYS stop propagation for our input to prevent Figma from seeing these keys.
-                    // interactions.js (capture) now lets everything but clipboard actions through,
-                    // so we Shield here in the bubbling phase.
-                    e.stopPropagation();
-                });
-                el.addEventListener('paste', (e) => e.stopPropagation());
-                el.addEventListener('contextmenu', (e) => e.stopPropagation());
-            });
-
-            // 2. Initial render
-            renderKeys(msgDiv, providerSelect.value);
-
-            // 3. Events
-            providerSelect.addEventListener('change', () => {
                 renderKeys(msgDiv, providerSelect.value);
-            });
+                providerSelect.addEventListener('change', () => renderKeys(msgDiv, providerSelect.value));
 
-
-
-            if (saveBtn) {
                 saveBtn.addEventListener('click', async () => {
                     const provider = providerSelect.value;
                     const key = keyInput.value.trim();
@@ -192,42 +190,32 @@
                     saveBtn.textContent = 'Saving...';
 
                     try {
-                        const { apiKeys = {} } = await new Promise(r => chrome.storage.sync.get('apiKeys', r));
-                        if (!apiKeys[provider]) apiKeys[provider] = [];
+                        const data = await chrome.storage.sync.get('apiKeys');
+                        const keys = data.apiKeys || [];
 
-                        // Array check/migration
-                        let keysArr = apiKeys[provider];
-                        if (!Array.isArray(keysArr)) {
-                            keysArr = keysArr ? [{ key: keysArr, alias: 'Default' }] : [];
-                        }
-
-                        // Duplicate check
-                        if (keysArr.some(k => k.key === key)) {
-                            alert('This key is already added.');
+                        if (keys.find(k => k.key === key && k.provider === provider)) {
+                            alert('This key already exists for this provider.');
+                            saveBtn.disabled = false;
+                            saveBtn.textContent = 'Add';
                             return;
                         }
 
-                        keysArr.push({ key, alias });
-                        apiKeys[provider] = keysArr;
-                        FP.state.apiKeys = apiKeys;
-
-                        await new Promise(r => chrome.storage.sync.set({ apiKeys, provider }, r));
+                        keys.push({ key, provider, alias, addedAt: Date.now() });
+                        await chrome.storage.sync.set({ apiKeys: keys });
 
                         keyInput.value = '';
                         aliasInput.value = '';
                         renderKeys(msgDiv, provider);
 
-                        saveBtn.textContent = '✅ Added';
-                        setTimeout(() => saveBtn.textContent = 'Add ✨', 2000);
-
-                        if (keysArr.length === 1) {
+                        if (keys.filter(k => k.provider === provider).length === 1) {
                             FP.emit('setup-complete', { provider });
                             showWelcomeMessage();
                         }
                     } catch (err) {
-                        console.error('Save failed', err);
-                        alert('Error saving key');
+                        console.error('Failed to add key:', err);
+                        alert('Error saving key.');
                     } finally {
+                        saveBtn.textContent = 'Add';
                         saveBtn.disabled = false;
                     }
                 });
@@ -235,181 +223,98 @@
         })();
     }
 
-
-
     function renderKeys(container, provider) {
         const keyList = container.querySelector('.figpal-key-list');
         if (!keyList) return;
 
         chrome.storage.sync.get('apiKeys', (data) => {
-            let keys = (data.apiKeys && data.apiKeys[provider]) || [];
-
-            // Critical Migration: Ensure all keys are objects and have aliases
-            if (!Array.isArray(keys)) {
-                keys = keys ? [{ key: keys, alias: 'Default' }] : [];
-            }
-            // If any item in the array is just a string, convert it
-            keys = keys.map((k, i) => {
-                if (typeof k === 'string') return { key: k, alias: `Key ${i + 1}` };
-                if (!k.alias) return { ...k, alias: `Key ${i + 1}` };
-                return k;
+            const allKeys = data.apiKeys || [];
+            const grouped = {};
+            allKeys.forEach(k => {
+                const p = (k.provider || '').toLowerCase();
+                if (!p) return;
+                if (!grouped[p]) grouped[p] = [];
+                grouped[p].push(k.key);
             });
+            FP.state.apiKeys = grouped;
+
+            const targetProv = (provider || '').toLowerCase();
+            let keys = allKeys.filter(k => (k.provider || '').toLowerCase() === targetProv);
 
             if (keys.length === 0) {
-                keyList.innerHTML = '<label>Active Keys</label><p style="opacity:0.5; font-size:11px; margin: 8px 0 0;">No keys found.</p>';
+                keyList.innerHTML = '<p style="font-size:10px; color:#999; text-align:center; margin:10px 0;">No keys saved for this provider.</p>';
                 return;
             }
 
-            // Using styles defined in showSetupPrompt ("figpal-setup" scope)
-            // Background: #f9f9f9 (light gray for items)
-            // Text: #1e1e1e (dark gray)
-            // Border: #eee
-            // Icons: #666 (default), #0D99FF (save), #ff4444 (delete)
-
-            keyList.innerHTML = '<label>Active Keys</label>' + keys.map((k, i) => `
-                <div class="figpal-key-item" data-index="${i}" style="display:flex; align-items:center; justify-content:space-between; background:#f9f9f9; padding:6px 10px; border-radius:4px; margin-top:6px; border:1px solid #eee;">
-                    <div class="figpal-key-info" style="flex:1; margin-right:8px; overflow:hidden;">
-                        <div class="info-view" style="display:flex; flex-direction:column;">
-                            <span class="view-alias" style="font-size:11px; font-weight:600; color:#1e1e1e; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${FP.utils.escapeHTML(k.alias)}</span>
-                            <span style="font-size:10px; color:#888; font-family:monospace;">••••${FP.utils.escapeHTML(k.key.slice(-4))}</span>
-                        </div>
-                        <div class="edit-view" style="display:none; flex-direction:column; gap:4px;">
-                            <input type="text" class="edit-alias-input" value="${FP.utils.escapeHTML(k.alias)}" style="font-size:11px; background:#fff; border:1px solid #e5e5e5; color:#1e1e1e; padding:2px 6px; border-radius:3px;" />
-                            <input type="password" class="edit-key-input" value="${FP.utils.escapeHTML(k.key)}" style="font-size:11px; background:#fff; border:1px solid #e5e5e5; color:#1e1e1e; padding:2px 6px; border-radius:3px;" />
-                        </div>
+            keyList.innerHTML = keys.map(k => `
+                <div class="figpal-key-item" style="display:flex; align-items:center; justify-content:space-between; background:#fff; border:1px solid #eee; border-radius:4px; padding:6px 8px; margin-bottom:4px;">
+                    <div style="flex:1; overflow:hidden;">
+                        <div style="font-size:11px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${k.alias}</div>
+                        <div style="font-size:9px; color:#888;">****${k.key.slice(-4)}</div>
                     </div>
-                    <div style="display:flex; gap:2px; flex-shrink:0;">
-                        <button class="edit-btn" style="background:none; border:none; color:#888; cursor:pointer; padding:4px; border-radius:3px; transition:background 0.2s;">
-                            ${ICONS.edit || '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>'}
-                        </button>
-                        <button class="save-btn" style="display:none; background:none; border:none; color:#0D99FF; cursor:pointer; padding:4px; border-radius:3px; transition:background 0.2s;">
-                            ${ICONS.check || '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"></polyline></svg>'}
-                        </button>
-                        <button class="delete-btn" style="background:none; border:none; color:#ff4444; cursor:pointer; padding:4px; border-radius:3px; transition:background 0.2s;">
-                            ${ICONS.delete || '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>'}
-                        </button>
-                    </div>
+                    <button class="figpal-key-delete" data-key="${k.key}" style="background:none; border:none; color:#ff4444; cursor:pointer; padding:4px;">
+                        ${ICONS.delete}
+                    </button>
                 </div>
             `).join('');
 
-            // Bind key item actions
-            keyList.querySelectorAll('.figpal-key-item').forEach(item => {
-                const idx = parseInt(item.dataset.index);
-                const infoView = item.querySelector('.info-view');
-                const editView = item.querySelector('.edit-view');
-                const editBtn = item.querySelector('.edit-btn');
-                const saveBtn = item.querySelector('.save-btn');
-                const deleteBtn = item.querySelector('.delete-btn');
+            keyList.querySelectorAll('.figpal-key-delete').forEach(btn => {
+                btn.addEventListener('click', async () => {
+                    const keyToDelete = btn.dataset.key;
+                    if (!confirm('Remove this API key?')) return;
 
-                const aliasInp = item.querySelector('.edit-alias-input');
-                const keyInp = item.querySelector('.edit-key-input');
-
-                // Bind suppression even for dynamic sub-inputs
-                [aliasInp, keyInp].forEach(inp => {
-                    inp.addEventListener('keydown', (e) => {
-                        e.stopPropagation();
-                    });
-                    inp.addEventListener('paste', (e) => e.stopPropagation());
-                    inp.addEventListener('contextmenu', (e) => e.stopPropagation());
-                });
-
-                // Add hover effect for buttons
-                [editBtn, saveBtn, deleteBtn].forEach(btn => {
-                    btn.onmouseenter = () => btn.style.background = 'rgba(0,0,0,0.05)';
-                    btn.onmouseleave = () => btn.style.background = 'none';
-                });
-
-                editBtn.onclick = () => {
-                    infoView.style.display = 'none';
-                    editView.style.display = 'flex';
-                    editBtn.style.display = 'none';
-                    saveBtn.style.display = 'block';
-                    aliasInp.focus();
-                };
-
-                saveBtn.onclick = async () => {
-                    const newAlias = aliasInp.value.trim() || `Key ${idx + 1}`;
-                    const newKey = keyInp.value.trim();
-                    if (!newKey) return;
-
-                    keys[idx] = { key: newKey, alias: newAlias };
-                    const { apiKeys = {} } = await new Promise(r => chrome.storage.sync.get('apiKeys', r));
-                    apiKeys[provider] = keys;
-                    await new Promise(r => chrome.storage.sync.set({ apiKeys }, r));
+                    const res = await chrome.storage.sync.get('apiKeys');
+                    const updated = (res.apiKeys || []).filter(k => k.key !== keyToDelete);
+                    await chrome.storage.sync.set({ apiKeys: updated });
                     renderKeys(container, provider);
-                };
-
-                deleteBtn.onclick = async () => {
-                    if (!confirm('Remove this key?')) return;
-                    keys.splice(idx, 1);
-                    const { apiKeys = {} } = await new Promise(r => chrome.storage.sync.get('apiKeys', r));
-                    apiKeys[provider] = keys;
-                    await new Promise(r => chrome.storage.sync.set({ apiKeys }, r));
-                    renderKeys(container, provider);
-                };
+                });
             });
         });
     }
 
-    // ─── Welcome Message ─────────────────────────────────────────────────
     function showWelcomeMessage() {
-        const providerName = FP.ai.PROVIDERS[FP.state.provider]?.name || FP.state.provider;
-        const isPluginConnected = FP.pluginBridge && FP.pluginBridge.isConnected;
-        const palName = (FP.state.activePal && FP.state.activePal.name) ? FP.state.activePal.name : "FigBot";
-
-        if (isPluginConnected) {
-            // Simple message when plugin is connected
-            FP.chat.addMessage(
-                `Hey! I'm **${palName}** 🛡️ (powered by **${providerName}**).\n\n` +
-                `I am connected to your Figma! Select any layer to start.\n\n` +
-                `Type **/help** to see available commands.`,
-                'bot'
-            );
-        } else {
-            // Clear warning and instructions when plugin is not connected
-            FP.chat.addMessage(
-                `Hey! I'm **${palName}** 🛡️ (powered by **${providerName}**).\n\n` +
-                `⚠️ **Plugin Required:** To use FigPal, you need to run the **FigPal Bridge** plugin in Figma.\n\n` +
-                `**To Connect:**\n` +
-                `1. Press \`Cmd + /\`in Figma\n` +
-                `2. Type \`FigPal Bridge\`\n` +
-                `3. Press Enter\n\n` +
-                `I will auto-connect instantly! ⚡\n\n` +
-                `Type **/help** to see available commands.`,
-                'bot'
-            );
-        }
-
-        showQuickStartButtons();
+        const { msgDiv } = FP.chat.addMessage('', 'bot', false, true);
+        if (!msgDiv) return;
+        msgDiv.innerHTML = `
+            <div class="figpal-setup">
+                <h3>✨ Ready to go!</h3>
+                <p>Your API key is connected. How can I help you with Figma today?</p>
+            </div>
+        `;
     }
 
-    // ─── Quick Start Buttons ─────────────────────────────────────────────
     function showQuickStartButtons() {
-        // Removed non-functional buttons
-        // Users should use /help to discover commands
+        const { msgDiv } = FP.chat.addMessage('', 'bot', false, true);
+        if (!msgDiv) return;
+        msgDiv.innerHTML = `
+            <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+                <button class="figpal-quick-btn" onclick="FigPal.chat.send('/audit')">Audit Props</button>
+                <button class="figpal-quick-btn" onclick="FigPal.chat.send('/explain')">Explain Selection</button>
+                <button class="figpal-quick-btn" onclick="FigPal.chat.send('/help')">Show Commands</button>
+            </div>
+        `;
     }
 
-    // ─── Init ────────────────────────────────────────────────────────────
     function init() {
-        chrome.storage.sync.get(['apiKeys', 'provider', 'selectedModel', 'skills'], (syncRes) => {
-            chrome.storage.local.get(['apiKeys', 'provider', 'selectedModel', 'skills'], (localRes) => {
-                FP.state.apiKeys = syncRes.apiKeys || localRes.apiKeys || {};
-                FP.state.provider = syncRes.provider || localRes.provider || 'gemini';
-                FP.state.selectedModel = syncRes.selectedModel || localRes.selectedModel || null;
-                FP.state.skills = syncRes.skills || localRes.skills || [];
-
-                console.log('FigPal Setup: State Restored', { provider: FP.state.provider });
-                FP.emit('setup-complete', { provider: FP.state.provider });
-
-                if (FP.state.apiKeys[FP.state.provider]) {
-                    showWelcomeMessage();
-                } else {
-                    showSetupPrompt();
-                }
+        chrome.storage.sync.get(['apiKeys', 'provider', 'selectedModel'], async (syncRes) => {
+            const rawKeys = syncRes.apiKeys || [];
+            const grouped = {};
+            rawKeys.forEach(k => {
+                const p = (k.provider || '').toLowerCase();
+                if (!p) return;
+                if (!grouped[p]) grouped[p] = [];
+                grouped[p].push(k.key);
             });
+
+            FP.state.apiKeys = grouped;
+            FP.state.provider = syncRes.provider || 'gemini';
+            FP.state.selectedModel = syncRes.selectedModel;
+
+            FP.emit('setup-complete', { provider: FP.state.provider });
+            if (rawKeys.length > 0) showWelcomeMessage();
+            else showSetupPrompt();
         });
 
-        // Listen for status changes
         FP.on('plugin-status', (status) => {
             if (status.connected) {
                 const content = FP.state.elements.chatBubble?.querySelector('.figpal-chat-content');
@@ -418,6 +323,5 @@
         });
     }
 
-    // ─── Export ──────────────────────────────────────────────────────────
     FP.setup = { init, showSetupPrompt, showWelcomeMessage, showQuickStartButtons };
 })();

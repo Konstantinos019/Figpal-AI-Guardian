@@ -44,7 +44,8 @@
 
             return recent.map(log => {
                 const time = new Date(log.timestamp).toLocaleTimeString();
-                return `[${time}] [${log.level.toUpperCase()}] ${log.message}`;
+                const level = (log.level || 'info').toUpperCase();
+                return `[${time}] [${level}] ${log.message}`;
             }).join('\n');
         }
     };

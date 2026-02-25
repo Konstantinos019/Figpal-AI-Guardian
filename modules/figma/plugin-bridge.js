@@ -84,7 +84,7 @@
                     // Forward plugin console to extension console for debugging
                     const { level = 'log', message, args = [], timestamp } = msg;
                     const safeLevel = (typeof console[level] === 'function') ? level : 'log';
-                    const prefix = `[Figma Plugin ${safeLevel.toUpperCase()}]`;
+                    const prefix = `[Figma Plugin ${(safeLevel || 'LOG').toUpperCase()}]`;
                     console[safeLevel](prefix, message, ...args);
                     FP.emit('plugin-console', msg);
                 } else if (msg.type === 'VARIABLES_DATA') {
@@ -196,7 +196,7 @@
                         this.pendingRequests.delete(requestId);
                         resolve({ error: 'Request timed out' });
                     }
-                }, 30000); // 30s timeout for AI/Image ops
+                }, 15000); // 15s timeout for AI/Image ops
             });
         },
 

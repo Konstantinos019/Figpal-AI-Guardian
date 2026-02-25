@@ -1,0 +1,24 @@
+<svg width="128" height="128" viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+  <!-- Body -->
+  <rect x="4" y="2" width="8" height="2" fill="#8B5CF6" />
+  <rect x="3" y="4" width="10" height="2" fill="#8B5CF6" />
+  <rect x="2" y="6" width="12" height="6" fill="#8B5CF6" />
+  <rect x="3" y="12" width="10" height="2" fill="#8B5CF6" />
+  <rect x="4" y="14" width="8" height="2" fill="#8B5CF6" />
+  
+  <!-- Spikes -->
+  <rect x="7" y="0" width="2" height="2" fill="#A78BFA" />
+  <rect x="7" y="14" width="2" height="2" fill="#A78BFA" />
+  <rect x="0" y="7" width="2" height="2" fill="#A78BFA" />
+  <rect x="14" y="7" width="2" height="2" fill="#A78BFA" />
+  
+  <!-- Inner Details -->
+  <rect x="5" y="7" width="2" height="2" fill="#EF4444" /> <!-- Left Eye -->
+  <rect x="9" y="7" width="2" height="2" fill="#EF4444" /> <!-- Right Eye -->
+  
+  <rect x="7" y="10" width="2" height="1" fill="#4C1D95" /> <!-- Mouth -->
+  
+  <!-- Highlights -->
+  <rect x="4" y="3" width="1" height="1" fill="#C4B5FD" />
+  <rect x="11" y="3" width="1" height="1" fill="#C4B5FD" />
+</svg>

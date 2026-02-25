@@ -63,17 +63,25 @@
         // Initialize
         populateModels();
 
-        // Load saved selection
-        chrome.storage.local.get(['selectedModel', 'provider'], (res) => {
+        // Load saved selection (Check sync first, then fallback to local)
+        chrome.storage.sync.get(['selectedModel', 'provider'], (res) => {
             if (res.provider) FP.state.provider = res.provider;
             if (res.selectedModel) {
                 FP.state.selectedModel = res.selectedModel;
                 populateModels();
+            } else {
+                chrome.storage.local.get(['selectedModel'], (localRes) => {
+                    if (localRes.selectedModel) {
+                        FP.state.selectedModel = localRes.selectedModel;
+                        populateModels();
+                    }
+                });
             }
         });
 
         modelSelector.addEventListener('change', (e) => {
             FP.state.selectedModel = e.target.value;
+            chrome.storage.sync.set({ selectedModel: e.target.value });
             chrome.storage.local.set({ selectedModel: e.target.value });
             updateDisplay();
         });
