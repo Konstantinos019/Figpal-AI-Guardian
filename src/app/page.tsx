@@ -27,11 +27,10 @@ function ThinkingBlock({ text, isLast, isStreaming }: { text: string; isLast: bo
     <div className="my-2">
       <button
         onClick={() => setOpen(!open)}
-        className={`flex items-center gap-2 text-xs px-3 py-1.5 rounded-md transition-colors w-full text-left overflow-hidden min-w-0 cursor-pointer ${
-          isActive
-            ? "bg-violet-500/10 border border-violet-500/20 text-violet-300"
-            : "bg-white/5 border border-white/5 text-white/40 hover:bg-white/10"
-        }`}
+        className={`flex items-center gap-2 text-xs px-3 py-1.5 rounded-md transition-colors w-full text-left overflow-hidden min-w-0 cursor-pointer ${isActive
+          ? "bg-violet-500/10 border border-violet-500/20 text-violet-300"
+          : "bg-white/5 border border-white/5 text-white/40 hover:bg-white/10"
+          }`}
       >
         {isActive ? (
           <svg className="animate-spin h-3 w-3 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
@@ -47,9 +46,8 @@ function ThinkingBlock({ text, isLast, isStreaming }: { text: string; isLast: bo
         {!isActive && !open && <span className="truncate opacity-60 min-w-0">{text.slice(0, 80)}{text.length > 80 ? "…" : ""}</span>}
       </button>
       {(open || isActive) && (
-        <div className={`mt-1 ml-5 px-3 py-2 rounded text-xs leading-relaxed border-l-2 ${
-          isActive ? "border-violet-500/30 text-violet-200/70" : "border-white/10 text-white/40"
-        }`}>
+        <div className={`mt-1 ml-5 px-3 py-2 rounded text-xs leading-relaxed border-l-2 ${isActive ? "border-violet-500/30 text-violet-200/70" : "border-white/10 text-white/40"
+          }`}>
           {text}
         </div>
       )}
@@ -104,11 +102,10 @@ function QCMBlock({ choices, onSelect, disabled }: { choices: string[]; onSelect
           key={i}
           onClick={() => !disabled && onSelect(choice)}
           disabled={disabled}
-          className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${
-            disabled
-              ? "bg-white/5 border-white/10 text-white/30 cursor-not-allowed"
-              : "bg-blue-600/20 border-blue-500/30 text-blue-300 hover:bg-blue-600/30 hover:border-blue-500/50 cursor-pointer"
-          }`}
+          className={`px-4 py-2 rounded-lg text-sm font-medium border transition-colors ${disabled
+            ? "bg-white/5 border-white/10 text-white/30 cursor-not-allowed"
+            : "bg-blue-600/20 border-blue-500/30 text-blue-300 hover:bg-blue-600/30 hover:border-blue-500/50 cursor-pointer"
+            }`}
         >
           {choice}
         </button>
@@ -320,11 +317,10 @@ function ToolCallBlock({ toolName, input, output, isError }: { toolName: string;
     <div className="my-2">
       <button
         onClick={() => setOpen(!open)}
-        className={`flex items-center gap-2 text-xs px-3 py-1.5 rounded-md transition-colors w-full text-left overflow-hidden min-w-0 cursor-pointer ${
-          isError
-            ? "bg-red-500/5 border border-red-500/15 text-red-300/70 hover:bg-red-500/10"
-            : "bg-white/5 border border-white/5 text-white/50 hover:bg-white/10"
-        }`}
+        className={`flex items-center gap-2 text-xs px-3 py-1.5 rounded-md transition-colors w-full text-left overflow-hidden min-w-0 cursor-pointer ${isError
+          ? "bg-red-500/5 border border-red-500/15 text-red-300/70 hover:bg-red-500/10"
+          : "bg-white/5 border border-white/5 text-white/50 hover:bg-white/10"
+          }`}
       >
         <svg className={`h-3 w-3 shrink-0 transition-transform ${open ? "rotate-90" : ""}`} viewBox="0 0 24 24" fill="currentColor">
           <path d="M8.59 16.59L13.17 12 8.59 7.41 10 6l6 6-6 6z" />
@@ -404,9 +400,8 @@ function ToolCallProgress({ toolName }: { toolName: string }) {
   const isStalled = elapsed >= 15;
 
   return (
-    <div className={`my-2 px-3 py-2 rounded text-xs font-mono flex items-center gap-2 ${
-      isStalled ? "bg-amber-500/10 border border-amber-500/20 text-amber-300/70" : "bg-white/5 text-white/50"
-    }`}>
+    <div className={`my-2 px-3 py-2 rounded text-xs font-mono flex items-center gap-2 ${isStalled ? "bg-amber-500/10 border border-amber-500/20 text-amber-300/70" : "bg-white/5 text-white/50"
+      }`}>
       <svg className="animate-spin h-3.5 w-3.5 text-amber-400/70 shrink-0" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
         <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
         <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
@@ -565,10 +560,10 @@ function parseTextWithImages(text: string, isStreaming: boolean): Segment[] {
 export default function Home() {
   const isDev = process.env.NODE_ENV === 'development';
   const [figmaMcpUrl, setFigmaMcpUrl] = useState(
-      isDev ? process.env.NEXT_PUBLIC_PROXY_LOCAL_FIGMA_MCP : process.env.NEXT_PUBLIC_LOCAL_MCP_FIGMA_URL
+    isDev ? process.env.NEXT_PUBLIC_PROXY_LOCAL_FIGMA_MCP : process.env.NEXT_PUBLIC_LOCAL_MCP_FIGMA_URL
   );
   const [codeProjectPath, setCodeProjectPath] = useState(
-      isDev ? process.env.NEXT_PUBLIC_PROXY_LOCAL_CODE_MCP : process.env.NEXT_PUBLIC_LOCAL_MCP_CODE_URL
+    isDev ? process.env.NEXT_PUBLIC_PROXY_LOCAL_CODE_MCP : process.env.NEXT_PUBLIC_LOCAL_MCP_CODE_URL
   );//"http://[::1]:3846/sse");
   const [figmaAccessToken, setFigmaAccessToken] = useState("");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -582,6 +577,7 @@ export default function Home() {
   const [tunnelSecret, setTunnelSecret] = useState(process.env.NEXT_PUBLIC_MCP_TUNNEL_SECRET);
   const [localFigmaMcpUrl, setLocalFigmaMcpUrl] = useState(process.env.NEXT_PUBLIC_LOCAL_MCP_FIGMA_URL || "");
   const [localCodeMcpUrl, setLocalCodeMcpUrl] = useState(process.env.NEXT_PUBLIC_LOCAL_MCP_CODE_URL || "");
+  const [isBridgeConnected, setIsBridgeConnected] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollContainerRef = useRef<HTMLDivElement>(null);
@@ -608,14 +604,44 @@ export default function Home() {
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
-      if (event.data && typeof event.data === "object" && "selectedNode" in event.data) {
-        const url = event.data.selectedNode;
-        if (typeof url === "string" || url === null) {
-          setSelectedNode(url);
+      if (event.data && typeof event.data === "object") {
+        if ("selectedNode" in event.data) {
+          const url = event.data.selectedNode;
+          if (typeof url === "string" || url === null) {
+            setSelectedNode(url);
+          }
+        }
+        if (event.data.type === 'plugin-ready' || event.data.type === 'plugin-status') {
+          console.log("[Bridge] Status update:", event.data.data?.connected);
+          setIsBridgeConnected(event.data.data?.connected ?? true);
+        }
+        if (event.data.type === 'tool-result') {
+          const { toolCallId, result, error } = event.data.data;
+          console.log("[Bridge] Tool result received:", toolCallId, result);
+          setMessages(prev => prev.map(m => ({
+            ...m,
+            parts: m.parts?.map(part => {
+              const p = part as any;
+              if (p.toolCallId === toolCallId) {
+                return {
+                  ...p,
+                  state: error ? 'output-error' : 'output-available',
+                  output: result,
+                  errorText: error
+                };
+              }
+              return part;
+            })
+          })));
         }
       }
     };
     window.addEventListener("message", handleMessage);
+
+    // Initial handshake
+    console.log("[Bridge] Sending ui-ready");
+    window.parent.postMessage({ source: 'figpal-iframe', type: 'ui-ready' }, '*');
+
     return () => window.removeEventListener("message", handleMessage);
   }, []);
 
@@ -644,7 +670,16 @@ export default function Home() {
           }
           return headers;
         },
-        body: () => ({ figmaMcpUrl: figmaOAuthRef.current ? "https://mcp.figma.com/mcp" : figmaMcpUrlRef.current, figmaAccessToken: figmaAccessTokenRef.current, codeProjectPath: codeProjectPathRef.current, figmaOAuth: figmaOAuthRef.current, model: selectedModelRef.current, selectedNode: selectedNodeRef.current, tunnelSecret: tunnelSecretRef.current }),
+        body: () => ({
+          figmaMcpUrl: figmaOAuthRef.current ? "https://mcp.figma.com/mcp" : figmaMcpUrlRef.current,
+          figmaAccessToken: figmaAccessTokenRef.current,
+          codeProjectPath: codeProjectPathRef.current,
+          figmaOAuth: figmaOAuthRef.current,
+          model: selectedModelRef.current,
+          selectedNode: selectedNodeRef.current,
+          tunnelSecret: tunnelSecretRef.current,
+          useBridge: isBridgeConnected // Explicitly signal bridge availability
+        }),
       }),
     [],
   );
@@ -668,7 +703,7 @@ export default function Home() {
     })
       .then((r) => r.json())
       .then((d) => setFigmaOAuth(d.connected))
-      .catch(() => {});
+      .catch(() => { });
   }, []);
 
   useEffect(() => {
@@ -678,6 +713,44 @@ export default function Home() {
         el.scrollTop = el.scrollHeight;
       }
     }
+  }, [messages]);
+
+  // Bridge Tool Call Interceptor
+  const processedToolCalls = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const lastMessage = messages[messages.length - 1];
+    if (!lastMessage || lastMessage.role !== 'assistant') return;
+
+    lastMessage.parts?.forEach((part, index) => {
+      if (part.type === 'dynamic-tool' || part.type?.startsWith('tool-')) {
+        const p = part as any;
+        const toolCallId = p.toolCallId;
+
+        if (p.state === 'input-available' && toolCallId && !processedToolCalls.current.has(toolCallId)) {
+          const toolName = part.type === 'dynamic-tool' ? p.toolName : part.type.replace('tool-', '');
+
+          // Check if this is a tool that should be executed via the bridge
+          const isBridgeTool = toolName.startsWith('figma_') ||
+            ['get_selection_info', 'create_rectangle', 'rename_node'].includes(toolName);
+
+          if (isBridgeTool) {
+            console.log("[Bridge] Intercepted bridge tool:", toolName, toolCallId);
+            processedToolCalls.current.add(toolCallId);
+
+            window.parent.postMessage({
+              source: 'figpal-iframe',
+              type: 'execute-tool',
+              data: {
+                toolName,
+                args: p.input,
+                toolCallId
+              }
+            }, '*');
+          }
+        }
+      }
+    });
   }, [messages]);
 
   useEffect(() => {
@@ -741,6 +814,34 @@ export default function Home() {
           </h2>
 
           <div className="space-y-4">
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs text-white/50">
+                  Figma Bridge
+                </label>
+                {isBridgeConnected ? (
+                  <span className="text-[10px] px-2 py-0.5 bg-emerald-500/20 text-emerald-400 rounded">
+                    Connected
+                  </span>
+                ) : (
+                  <span className="text-[10px] px-2 py-0.5 bg-red-500/20 text-red-400 rounded">
+                    Disconnected
+                  </span>
+                )}
+              </div>
+              <div className="p-3 bg-white/5 border border-white/10 rounded-md">
+                <p className="text-[10px] text-white/40 leading-relaxed mb-2">
+                  Access Figma canvas via Chrome Extension bridge.
+                </p>
+                <div className="flex items-center gap-2">
+                  <div className={`w-2 h-2 rounded-full ${isBridgeConnected ? "bg-emerald-500" : "bg-red-500"} animate-pulse`} />
+                  <span className="text-[11px] font-medium text-white/70">
+                    {isBridgeConnected ? "Extension Active" : "Extension Inactive"}
+                  </span>
+                </div>
+              </div>
+            </div>
+
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-xs text-white/50">
@@ -814,7 +915,7 @@ export default function Home() {
                         return;
                       }
                     }
-                    
+
                     // Attempt Dynamic Client Registration first (required for mcp:connect scope)
                     try {
                       const res = await fetch("/api/auth/figma-mcp/register", { method: "POST" });
@@ -836,7 +937,7 @@ export default function Home() {
               )}
             </div>
 
-           {/*  <div>
+            {/*  <div>
               <label className="block text-xs text-white/50 mb-1">
                 Figma Access Token (legacy)
               </label>
@@ -982,11 +1083,10 @@ export default function Home() {
               className={`mb-4 ${m.role === "user" ? "flex justify-end" : ""}`}
             >
               <div
-                className={`max-w-full sm:max-w-[80%] rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 text-sm leading-relaxed ${
-                  m.role === "user"
-                    ? "glass-msg-user"
-                    : "glass-msg-ai"
-                }`}
+                className={`max-w-full sm:max-w-[80%] rounded-lg px-3 sm:px-4 py-2.5 sm:py-3 text-sm leading-relaxed ${m.role === "user"
+                  ? "glass-msg-user"
+                  : "glass-msg-ai"
+                  }`}
               >
                 {m.parts?.map((part, i) => {
                   if (part.type === "text") {
@@ -1022,7 +1122,7 @@ export default function Home() {
                           if (structSeg.kind === "mcp-status") {
                             return <MCPStatusBlock key={sj} status={structSeg.status} />;
                           }
-                          
+
                           // content kind
                           const imageSegments = parseTextWithImages(structSeg.text, isLoading && isLastMsg);
                           return (

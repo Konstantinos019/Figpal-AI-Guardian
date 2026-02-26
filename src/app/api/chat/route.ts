@@ -1,4 +1,4 @@
-import { xai } from "@ai-sdk/xai";
+import { google } from "@ai-sdk/google";
 import { streamText, stepCountIs, convertToModelMessages } from "ai";
 import { createMCPClient, type MCPClient } from "@ai-sdk/mcp";
 import { GUARDIAN_SYSTEM_PROMPT } from "@/lib/system-prompt";
@@ -9,44 +9,76 @@ import {
   COOKIE_TOKENS,
 } from "@/lib/figma-mcp-oauth";
 
-export const maxDuration = 300; // 5 minutes pour éviter timeout Cloudflare
+export const maxDuration = 300; // 5 minutes
 export const dynamic = 'force-dynamic';
-
-// Augmenter la limite de taille du body pour l'API chat (20MB)
 export const fetchCache = 'force-no-store';
 
 const TOOL_TIMEOUT_MS = 60_000;
 const CONNECTION_TIMEOUT_MS = 30_000;
 const MAX_AGE_MS = 2 * 60_000;
 const HEALTHCHECK_TIMEOUT_MS = 5_000;
-const STREAM_KEEPALIVE_MS = 5_000; // Envoyer un ping toutes les 5s pendant connexion MCP
+const STREAM_KEEPALIVE_MS = 5_000;
 
-// Fonction utilitaire pour encoder un message SSE au format AI SDK
+// Figma Bridge tools that should be executed client-side
+const BRIDGE_TOOLS = {
+  figma_execute: {
+    description: "POWER TOOL: Execute arbitrary JavaScript using the Figma Plugin API. Use this for complex layouts, batch operations, or creating design system components from scratch.",
+    parameters: {
+      type: "object",
+      properties: {
+        code: { type: "string", description: "The JavaScript code to execute. Can use async/await. Has access to the 'figma' global." },
+      },
+      required: ["code"]
+    }
+  },
+  get_selection_info: {
+    description: "Get detailed information about the currently selected nodes in the Figma canvas.",
+    parameters: { type: "object", properties: {} }
+  },
+  create_rectangle: {
+    description: "Create a new rectangle on the canvas.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "Name of the rectangle" },
+        width: { type: "number", description: "Width in pixels" },
+        height: { type: "number", description: "Height in pixels" },
+        color: { type: "string", description: "Hex color (optional)" }
+      },
+      required: ["width", "height"]
+    }
+  },
+  rename_node: {
+    description: "Rename the currently selected node specifically.",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "The new name for the layer" }
+      },
+      required: ["name"]
+    }
+  }
+};
+
 function encodeSSEMessage(type: string, data: Record<string, unknown>): string {
-  return `data: ${JSON.stringify({ type, ...data })}
-
-`;
+  return `data: ${JSON.stringify({ type, ...data })}\n\n`;
 }
 
-// Créer un stream de keepalive qui envoie des pings pendant la connexion MCP
 function createKeepaliveStream(
   mcpConnectionPromise: Promise<{ allTools: Record<string, unknown>; mcpErrors: string[] }>,
   modelMessages: Awaited<ReturnType<typeof convertToModelMessages>>,
   system: string,
-  model: string
+  model: string,
+  useBridge: boolean
 ): ReadableStream {
   const encoder = new TextEncoder();
 
   return new ReadableStream({
     async start(controller) {
-      const startTime = Date.now();
       let keepaliveInterval: NodeJS.Timeout | null = null;
       let isMcpReady = false;
 
-      // Démarrer le stream
       controller.enqueue(encoder.encode(encodeSSEMessage("start", {})));
-
-      // Envoyer un message initial pour indiquer la connexion MCP
       const statusId = `mcp-status-${Date.now()}`;
       controller.enqueue(encoder.encode(encodeSSEMessage("text-start", { id: statusId })));
       controller.enqueue(encoder.encode(encodeSSEMessage("text-delta", {
@@ -54,22 +86,18 @@ function createKeepaliveStream(
         delta: "[MCP_STATUS:connecting]"
       })));
 
-      // Fonction pour envoyer des pings de keepalive
       const sendKeepalive = () => {
         if (!isMcpReady && controller.desiredSize !== null) {
           controller.enqueue(encoder.encode(encodeSSEMessage("ping", { timestamp: Date.now() })));
         }
       };
-
-      // Démarrer les pings toutes les 5 secondes
       keepaliveInterval = setInterval(sendKeepalive, STREAM_KEEPALIVE_MS);
 
       try {
-        // Attendre la connexion MCP avec un timeout global
         const mcpResult = await Promise.race([
           mcpConnectionPromise,
-          new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("MCP connection global timeout")), 120_000)
+          new Promise<{ allTools: Record<string, unknown>; mcpErrors: string[] }>((resolve) =>
+            setTimeout(() => resolve({ allTools: {}, mcpErrors: ["MCP connection timeout"] }), 30_000)
           )
         ]);
 
@@ -78,48 +106,35 @@ function createKeepaliveStream(
 
         const { mcpErrors } = mcpResult;
 
-        // Mettre à jour le statut MCP
-        // Mettre à jour le statut MCP - faire disparaître le loader
         controller.enqueue(encoder.encode(encodeSSEMessage("text-delta", {
           id: statusId,
           delta: "[MCP_STATUS:connected]"
         })));
         controller.enqueue(encoder.encode(encodeSSEMessage("text-end", { id: statusId })));
 
-        // Si erreurs, les envoyer dans le format attendu par le client
-        if (mcpErrors.length > 0) {
-          console.log("[Chat] Sending MCP errors to client:", mcpErrors);
+        if (mcpErrors.length > 0 && !useBridge) {
           const errorId = `mcp-error-${Date.now()}`;
-          const errorText = mcpErrors.join("\n");
           controller.enqueue(encoder.encode(encodeSSEMessage("text-start", { id: errorId })));
           controller.enqueue(encoder.encode(encodeSSEMessage("text-delta", {
             id: errorId,
-            delta: `\n\n[MCP_ERROR_BLOCK]${errorText}[/MCP_ERROR_BLOCK]\n\n`
+            delta: `\n\n[MCP_ERROR_BLOCK]${mcpErrors.join("\n")}[/MCP_ERROR_BLOCK]\n\n`
           })));
           controller.enqueue(encoder.encode(encodeSSEMessage("text-end", { id: errorId })));
         }
 
-        // Maintenant démarrer streamText avec les outils MCP
+        const combinedTools = { ...mcpResult.allTools };
+        if (useBridge) {
+          Object.assign(combinedTools, BRIDGE_TOOLS);
+        }
+
         const result = streamText({
-          model: xai.responses(model === "grok-4-1-fast-non-reasoning" ? "grok-4-1-fast-non-reasoning" : "grok-4-1-fast-reasoning"),
+          model: google("gemini-1.5-pro"),
           system,
           messages: modelMessages,
-          tools: {
-            ...mcpResult.allTools,
-            web_search: xai.tools.webSearch(),
-          } as Parameters<typeof streamText>[0]["tools"],
+          tools: combinedTools as any,
           stopWhen: stepCountIs(10),
-          onStepFinish: (step) => {
-            if (step.toolCalls.length > 0) {
-              console.log("[Chat] Tool calls:", step.toolCalls.map(t => t));
-            }
-            if (step.toolResults.length > 0) {
-              console.log("[Chat] Tool results:", step.toolResults.map(t => t));
-            }
-          },
         });
 
-        // Pipe le stream de streamText vers notre controller
         const aiStream = result.toUIMessageStreamResponse().body;
         if (aiStream) {
           const reader = aiStream.getReader();
@@ -135,91 +150,52 @@ function createKeepaliveStream(
         }
 
       } catch (error) {
-        // Erreur de connexion MCP
         if (keepaliveInterval) clearInterval(keepaliveInterval);
-
         const errorMsg = error instanceof Error ? error.message : String(error);
-        console.error("[Chat] MCP connection failed:", errorMsg);
-
-        controller.enqueue(encoder.encode(encodeSSEMessage("text", {
-          content: `❌ Erreur de connexion MCP: ${errorMsg}`
-        })));
+        controller.enqueue(encoder.encode(encodeSSEMessage("text", { content: `❌ Error: ${errorMsg}` })));
         controller.enqueue(encoder.encode(encodeSSEMessage("finish", { finishReason: "error" })));
-
       } finally {
         controller.close();
       }
     },
-
     cancel() {
-      // Nettoyage si le client ferme la connexion
-      console.log("[Chat] Stream cancelled by client");
+      console.log("[Chat] Stream cancelled");
     }
   });
 }
 
 function detectTransport(url: string): "sse" | "http" {
-  if (url.includes("/sse")) return "sse";
-  return "http";
+  return url.includes("/sse") ? "sse" : "http";
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(
-      () => reject(new Error(`${label} timed out after ${ms / 1000}s`)),
-      ms,
-    );
-    promise.then(
-      (v) => { clearTimeout(timer); resolve(v); },
-      (e) => { clearTimeout(timer); reject(e); },
-    );
+    const timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms / 1000}s`)), ms);
+    promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); reject(e); });
   });
 }
 
-type CachedMCP = {
-  client: MCPClient;
-  tools: Record<string, unknown>;
-  connectedAt: number;
-};
-
-const globalCache = globalThis as unknown as {
-  __mcpClients?: Map<string, CachedMCP>;
-};
-if (!globalCache.__mcpClients) {
-  globalCache.__mcpClients = new Map();
-}
-const mcpClients = globalCache.__mcpClients;
+type CachedMCP = { client: MCPClient; tools: Record<string, unknown>; connectedAt: number };
+const globalCache = globalThis as any;
+if (!globalCache.__mcpClients) globalCache.__mcpClients = new Map();
+const mcpClients: Map<string, CachedMCP> = globalCache.__mcpClients;
 
 async function healthcheckMCP(client: MCPClient, label: string): Promise<boolean> {
   try {
-    // Vérifier que le client peut lister les outils (ping léger)
-    await withTimeout(
-      client.tools(),
-      HEALTHCHECK_TIMEOUT_MS,
-      `Healthcheck for ${label}`,
-    );
+    await withTimeout(client.tools(), HEALTHCHECK_TIMEOUT_MS, `Healthcheck for ${label}`);
     return true;
-  } catch (error) {
-    console.warn(`[${label}] Healthcheck failed:`, error instanceof Error ? error.message : error);
-    return false;
-  }
+  } catch { return false; }
 }
 
 async function connectMCPAuto(url: string, label: string, headers?: Record<string, string>): Promise<CachedMCP> {
   const transport = detectTransport(url);
-  console.log(`[${label}] Connecting to MCP at ${url} (${transport.toUpperCase()}) …`);
   const client = await withTimeout(
     createMCPClient({ transport: { type: transport, url, headers } }),
     CONNECTION_TIMEOUT_MS,
-    `MCP ${transport.toUpperCase()} connection to ${label}`,
+    `MCP connection to ${label}`
   );
-  const tools = await withTimeout(
-    client.tools(),
-    CONNECTION_TIMEOUT_MS,
-    `Tool discovery for ${label}`,
-  );
-  console.log(`[${label}] Connected (${transport.toUpperCase()}) — tools:`, Object.keys(tools));
-  const entry: CachedMCP = { client, tools, connectedAt: Date.now() };
+  const tools = await withTimeout(client.tools(), CONNECTION_TIMEOUT_MS, `Tool discovery for ${label}`);
+  const entry = { client, tools, connectedAt: Date.now() };
   mcpClients.set(url, entry);
   return entry;
 }
@@ -228,123 +204,55 @@ async function evict(url: string) {
   const cached = mcpClients.get(url);
   if (cached) {
     mcpClients.delete(url);
-    try { await cached.client.close(); } catch { /* ignore */ }
+    try { await cached.client.close(); } catch { }
   }
 }
 
 async function getOrConnect(url: string, label: string, headers?: Record<string, string>): Promise<CachedMCP> {
   const cached = mcpClients.get(url);
-
-  // Si on a un cache, vérifier qu'il est toujours valide avec un healthcheck
   if (cached) {
-    const isHealthy = await healthcheckMCP(cached.client, label);
-    if (isHealthy && Date.now() - cached.connectedAt < MAX_AGE_MS) {
-      console.log(`[${label}] Connection healthy (age ${Math.round((Date.now() - cached.connectedAt) / 1000)}s)`);
-      return cached;
-    }
-    console.log(`[${label}] Connection unhealthy or stale (age ${Math.round((Date.now() - cached.connectedAt) / 1000)}s), reconnecting…`);
+    if (await healthcheckMCP(cached.client, label) && Date.now() - cached.connectedAt < MAX_AGE_MS) return cached;
     await evict(url);
   }
-
   return connectMCPAuto(url, label, headers);
 }
 
-async function connectMCPWithAuth(url: string, label: string, authProvider: import("@ai-sdk/mcp").OAuthClientProvider, headers?: Record<string, string>): Promise<CachedMCP> {
-  const transport = detectTransport(url);
-  console.log(`[${label}] Connecting to MCP at ${url} (${transport.toUpperCase()} + authProvider) …`);
+async function getOrConnectWithAuth(url: string, label: string, authProvider: any, headers?: Record<string, string>): Promise<CachedMCP> {
+  const cached = mcpClients.get(url);
+  if (cached) {
+    if (await healthcheckMCP(cached.client, label) && Date.now() - cached.connectedAt < MAX_AGE_MS) return cached;
+    await evict(url);
+  }
   const client = await withTimeout(
-    createMCPClient({ transport: { type: transport, url, authProvider, headers } }),
+    createMCPClient({ transport: { type: detectTransport(url), url, authProvider, headers } }),
     CONNECTION_TIMEOUT_MS,
-    `MCP ${transport.toUpperCase()}+Auth connection to ${label}`,
+    `MCP Auth connection to ${label}`
   );
-  const tools = await withTimeout(
-    client.tools(),
-    CONNECTION_TIMEOUT_MS,
-    `Tool discovery for ${label}`,
-  );
-  console.log(`[${label}] Connected (${transport.toUpperCase()}+Auth) — tools:`, Object.keys(tools));
-  const entry: CachedMCP = { client, tools, connectedAt: Date.now() };
+  const tools = await withTimeout(client.tools(), CONNECTION_TIMEOUT_MS, `Tool discovery for ${label}`);
+  const entry = { client, tools, connectedAt: Date.now() };
   mcpClients.set(url, entry);
   return entry;
 }
 
-async function getOrConnectWithAuth(url: string, label: string, authProvider: import("@ai-sdk/mcp").OAuthClientProvider, headers?: Record<string, string>): Promise<CachedMCP> {
-  const cached = mcpClients.get(url);
-
-  // Si on a un cache, vérifier qu'il est toujours valide avec un healthcheck
-  if (cached) {
-    const isHealthy = await healthcheckMCP(cached.client, label);
-    if (isHealthy && Date.now() - cached.connectedAt < MAX_AGE_MS) {
-      console.log(`[${label}] Connection healthy`);
-      return cached;
-    }
-    console.log(`[${label}] Connection unhealthy or stale, reconnecting…`);
-    await evict(url);
-  }
-
-  return connectMCPWithAuth(url, label, authProvider, headers);
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function wrapToolsWithRetry(tools: Record<string, any>, url: string, label: string, headers?: Record<string, string>): Record<string, any> {
-  const wrapped: Record<string, unknown> = {};
+  const wrapped: Record<string, any> = {};
   for (const [name, tool] of Object.entries(tools)) {
     wrapped[name] = {
       ...tool,
-      execute: async (...args: unknown[]) => {
+      execute: async (...args: any[]) => {
         try {
-          // Inject default excludePatterns for directory tree tools
-          let finalArgs = args;
-          if ((name === 'code_directory_tree' || name === 'directory_tree') && args.length > 0) {
-            const arg0 = args[0] as Record<string, unknown>;
-            if (!arg0.excludePatterns) {
-              finalArgs = [{
-                ...arg0,
-                excludePatterns: [".git", ".idea", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "coverage", ".turbo"]
-              }];
-            }
-          }
-          return await withTimeout(
-            tool.execute(...finalArgs),
-            TOOL_TIMEOUT_MS,
-            `Tool "${name}"`,
-          );
-        } catch (firstError) {
-          console.warn(`[${label}] Tool "${name}" failed, reconnecting: ${firstError instanceof Error ? firstError.message : firstError}`);
+          return await withTimeout(tool.execute(...args), TOOL_TIMEOUT_MS, `Tool "${name}"`);
+        } catch (e) {
           await evict(url);
-          try {
-            const fresh = await connectMCPAuto(url, label, headers);
-            const freshTool = fresh.tools[name];
-            if (!freshTool || typeof (freshTool as { execute?: unknown }).execute !== "function") {
-              throw firstError;
-            }
-            // Apply same exclusion logic on retry
-            let finalArgs = args;
-            if ((name === 'code_directory_tree' || name === 'directory_tree') && args.length > 0) {
-              const arg0 = args[0] as Record<string, unknown>;
-              if (!arg0.excludePatterns) {
-                finalArgs = [{
-                  ...arg0,
-                  excludePatterns: [".git", ".idea", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".next", "coverage", ".turbo"]
-                }];
-              }
-            }
-            return await withTimeout(
-              (freshTool as { execute: (...a: unknown[]) => Promise<unknown> }).execute(...finalArgs),
-              TOOL_TIMEOUT_MS,
-              `Tool "${name}" (retry)`,
-            );
-          } catch {
-            throw firstError;
-          }
+          const fresh = await connectMCPAuto(url, label, headers);
+          return await withTimeout((fresh.tools[name] as any).execute(...args), TOOL_TIMEOUT_MS, `Tool "${name}" (retry)`);
         }
-      },
+      }
     };
   }
   return wrapped;
 }
 
-// Fonction pour connecter les MCPs en parallèle et retourner les outils
 async function connectMCPs(
   figmaMcpUrl: string | undefined,
   figmaAccessToken: string | undefined,
@@ -356,145 +264,63 @@ async function connectMCPs(
   const allTools: Record<string, unknown> = {};
   const mcpErrors: string[] = [];
 
-  // Connecter Figma MCP si URL fournie
   if (figmaMcpUrl) {
     try {
       const cookieStore = await cookies();
-      const mcpTokensRaw = cookieStore.get(COOKIE_TOKENS)?.value;
-      let oauthToken = cookieStore.get("figma_access_token")?.value;
+      const oauthToken = cookieStore.get("figma_access_token")?.value;
+      const effectiveUrl = (figmaOAuth && figmaMcpUrl === "https://mcp.figma.com/mcp") ? figmaMcpUrl : figmaMcpUrl;
+      const headers: Record<string, string> = {};
+      if (tunnelSecret && !effectiveUrl.includes('figma.com')) headers['X-Auth-Token'] = tunnelSecret;
 
-      if (figmaOAuth && mcpTokensRaw) {
-        try {
-          const mcpTokens = JSON.parse(mcpTokensRaw);
-          oauthToken = mcpTokens.access_token || mcpTokens.accessToken;
-        } catch (e) {
-          console.error("[Figma] Failed to parse MCP tokens:", e);
-        }
-      }
-
-      const useOAuthHttp = !!(figmaOAuth && (oauthToken || cookieStore.get(COOKIE_TOKENS)?.value));
-      const effectiveUrl = (figmaOAuth && figmaMcpUrl === "https://mcp.figma.com/mcp")
-        ? figmaMcpUrl
-        : (useOAuthHttp ? MCP_FIGMA_SERVER_URL : figmaMcpUrl);
-
-      const figmaHeaders: Record<string, string> = {};
-      if (tunnelSecret && !effectiveUrl.includes('figma.com')) {
-        figmaHeaders['X-Auth-Token'] = tunnelSecret;
-      }
-      if (effectiveUrl.includes('trycloudflare.com')) {
-        figmaHeaders.Host = 'localhost:3845';
-      }
-
-      console.log("[Figma] Connecting to:", effectiveUrl);
-
-      let mcpResult: CachedMCP;
+      let mcpResult;
       if (figmaOAuth) {
-        const provider = createFigmaMcpOAuthProvider(cookieStore);
-        mcpResult = await getOrConnectWithAuth(effectiveUrl, "Figma", provider);
+        mcpResult = await getOrConnectWithAuth(effectiveUrl, "Figma", createFigmaMcpOAuthProvider(cookieStore), headers);
       } else {
         const token = figmaAccessToken || oauthToken || process.env.FIGMA_ACCESS_TOKEN;
-        if (token) {
-          figmaHeaders.Authorization = `Bearer ${token}`;
-        }
-        mcpResult = await getOrConnect(effectiveUrl, "Figma", figmaHeaders);
+        if (token) headers.Authorization = `Bearer ${token}`;
+        mcpResult = await getOrConnect(effectiveUrl, "Figma", headers);
       }
-
-      const { tools } = mcpResult;
-      const prefixedTools = Object.fromEntries(
-        Object.entries(tools).map(([name, tool]) => [`figma_${name}`, tool])
-      );
-      Object.assign(allTools, wrapToolsWithRetry(prefixedTools, effectiveUrl, "Figma", figmaHeaders));
-      console.log("[Figma] Connected successfully");
-
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[Figma] MCP connection failed:", msg);
-      mcpErrors.push(`Figma MCP connection failed: ${msg}`);
-    }
+      Object.assign(allTools, wrapToolsWithRetry(
+        Object.fromEntries(Object.entries(mcpResult.tools).map(([n, t]) => [`figma_${n}`, t])),
+        effectiveUrl, "Figma", headers
+      ));
+    } catch (e: any) { mcpErrors.push(`Figma MCP failed: ${e.message}`); }
   }
 
-  // Connecter Code MCP si URL fournie
   if (resolvedCodeProjectPath) {
     try {
-      const codeHeaders: Record<string, string> = {};
-      if (tunnelSecret) {
-        codeHeaders['X-Auth-Token'] = tunnelSecret;
-      }
-      if (mcpCodeUrlHeader) {
-        codeHeaders['X-MCP-Code-URL'] = mcpCodeUrlHeader;
-      }
-
-      console.log("[Code] Connecting to:", resolvedCodeProjectPath);
-      const { tools } = await getOrConnect(resolvedCodeProjectPath, "Code", codeHeaders);
-      const prefixedTools = Object.fromEntries(
-        Object.entries(tools).map(([name, tool]) => [`code_${name}`, tool])
-      );
-      Object.assign(allTools, wrapToolsWithRetry(prefixedTools, resolvedCodeProjectPath, "Code", codeHeaders));
-      console.log("[Code] Connected successfully");
-
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      console.error("[Code] MCP connection failed:", msg);
-      mcpErrors.push(`Code MCP connection failed: ${msg}`);
-    }
+      const headers: Record<string, string> = {};
+      if (tunnelSecret) headers['X-Auth-Token'] = tunnelSecret;
+      if (mcpCodeUrlHeader) headers['X-MCP-Code-URL'] = mcpCodeUrlHeader;
+      const mcpResult = await getOrConnect(resolvedCodeProjectPath, "Code", headers);
+      Object.assign(allTools, wrapToolsWithRetry(
+        Object.fromEntries(Object.entries(mcpResult.tools).map(([n, t]) => [`code_${n}`, t])),
+        resolvedCodeProjectPath, "Code", headers
+      ));
+    } catch (e: any) { mcpErrors.push(`Code MCP failed: ${e.message}`); }
   }
 
   return { allTools, mcpErrors };
 }
 
 export async function POST(req: Request) {
-  const { messages, figmaMcpUrl, figmaAccessToken, codeProjectPath, figmaOAuth, model, selectedNode, tunnelSecret } = await req.json();
-
-  // Récupérer le header X-MCP-Code-URL pour résoudre les URLs relatives du proxy
-  console.log("[Header] X-MCP-Code-URL:", req.headers.get("X-MCP-Code-URL"));
-  console.log("[Code] codeProjectPath from body:", codeProjectPath);
+  const { messages, figmaMcpUrl, figmaAccessToken, codeProjectPath, figmaOAuth, model, selectedNode, tunnelSecret, useBridge } = await req.json();
   const mcpCodeUrlHeader = req.headers.get("X-MCP-Code-URL");
-  console.log("[POST] mcpCodeUrlHeader value:", mcpCodeUrlHeader);
-  let resolvedCodeProjectPath = codeProjectPath;
+  let resolvedCodeProjectPath = codeProjectPath || mcpCodeUrlHeader;
 
-  // Le header X-MCP-Code-URL est utilisé par le proxy pour forwarder vers la bonne URL
-  // Mais la connexion se fait toujours via codeProjectPath (qui est l'URL du proxy)
-  if (resolvedCodeProjectPath) {
-    console.log("[Code] Using codeProjectPath from body:", resolvedCodeProjectPath);
-  } else if (mcpCodeUrlHeader) {
-    // Fallback: si pas de codeProjectPath, utiliser le header directement
-    resolvedCodeProjectPath = mcpCodeUrlHeader;
-    console.log("[Code] Using X-MCP-Code-URL header as fallback:", resolvedCodeProjectPath);
-  }
-
-  // Préparer les messages pour le modèle
   const modelMessages = await convertToModelMessages(messages);
-
-  // Construire le system prompt
   let system = GUARDIAN_SYSTEM_PROMPT;
   if (selectedNode) {
-    system += `\n\n### SELECTED FIGMA NODE (from host application — HIGHEST PRIORITY)
-The currently selected node in Figma has the following URL: ${selectedNode}
-CRITICAL RULES:
-- This URL is ALREADY the selected node. Do NOT call any Figma MCP tool to get or find the current selection (e.g. get_selection, get_current_selection, etc.). The selection is already known.
-- When the user refers to "this node", "the selection", "the selected element", "this component", or similar, they mean this URL.
-- You may use other Figma MCP tools (e.g. get_node_details, get_styles, etc.) to inspect the properties of this node using the URL above.
-- Always start from this URL when the user asks about the current selection.`;
+    system += `\n\n### SELECTED FIGMA NODE\nURL: ${selectedNode}\nDo NOT call selection tools. This node IS the context. Use it with other tools.`;
+  }
+  if (useBridge) {
+    system += `\n\n### FIGMA BRIDGE ACTIVE\nYou have access to the live Figma canvas via a bridge. Use figma_* tools for canvas operations. These will be executed by the client.`;
   }
 
-  // Lancer la connexion MCP en arrière-plan (ne pas await)
-  const mcpConnectionPromise = connectMCPs(
-    figmaMcpUrl,
-    figmaAccessToken,
-    resolvedCodeProjectPath,
-    figmaOAuth,
-    tunnelSecret,
-    mcpCodeUrlHeader
-  );
-
-  // Créer et retourner le stream avec keepalive
-  const stream = createKeepaliveStream(mcpConnectionPromise, modelMessages, system, model || "grok-4-1-fast-reasoning");
+  const mcpConnectionPromise = connectMCPs(figmaMcpUrl, figmaAccessToken, resolvedCodeProjectPath, figmaOAuth, tunnelSecret, mcpCodeUrlHeader);
+  const stream = createKeepaliveStream(mcpConnectionPromise, modelMessages, system, model, !!useBridge);
 
   return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache",
-      "Connection": "keep-alive",
-    },
+    headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", "Connection": "keep-alive" },
   });
 }
