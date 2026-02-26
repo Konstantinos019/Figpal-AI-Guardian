@@ -15,13 +15,25 @@
         init() {
             window.addEventListener('message', (event) => {
                 const msg = event.data;
-                if (!msg || msg.source !== 'figpal-plugin') return;
+                if (!msg) return;
 
-                // Auto-connect if we see a valid message from the plugin
+                // 1. Handle messages from Iframe
+                if (msg.source === 'figpal-iframe') {
+                    // Add an ID if not present
+                    msg.id = msg.id || ++this.requestId;
+                    console.log('FigPal Bridge: Relaying Iframe -> Plugin', msg.type);
+                    this.sendToPlugin(msg);
+                    return;
+                }
+
+                if (msg.source !== 'figpal-plugin') return;
+
                 if (!this.isConnected) {
                     this.isConnected = true;
+                    this.lastHeartbeat = Date.now(); // Initialize heartbeat immediately
                     console.log('FigPal Bridge: Connection recovered via traffic 🔌');
                     FP.emit('plugin-status', { connected: true });
+                    this.sendToIframe({ source: 'figpal-extension', type: 'plugin-status', data: { connected: true } });
                 }
 
                 // Always update heartbeat on ANY valid message from plugin
@@ -39,9 +51,11 @@
                     return;
                 } else if (msg.type === 'plugin-ready') {
                     this.isConnected = true;
+                    this.lastHeartbeat = Date.now(); // Reset heartbeat timer
                     console.log('FigPal Bridge: Plugin signaled ready.');
                     this.sendHandshake();
                     FP.emit('plugin-status', { connected: true });
+                    this.sendToIframe({ source: 'figpal-extension', type: 'plugin-status', data: { connected: true } });
                 } else if (msg.type === 'response' || msg.type === 'EXECUTE_CODE_RESULT') {
                     // Match request ID (plugin uses requestId, we used to use id)
                     const reqId = msg.requestId || msg.id;
@@ -59,7 +73,13 @@
                         }
                         this.pendingRequests.delete(reqId);
                     }
+                } else if (msg.type === 'tool-result') {
+                    console.log('FigPal Bridge: Relaying Plugin -> Iframe', msg.type, msg.data);
+                    this.sendToIframe({ source: 'figpal-extension', type: 'tool-result', data: msg.data });
                 } else if (msg.type === 'selection-changed') {
+                    // Forward to Iframe
+                    this.sendToIframe({ source: 'figpal-extension', type: 'selection-changed', data: msg.data });
+
                     // ... (rest is same)
                     const selectionData = msg.data;
                     const nodes = selectionData.nodes || (Array.isArray(selectionData) ? selectionData : []);
@@ -123,6 +143,7 @@
                     this.isConnected = false;
                     this.pluginWindow = null; // Reset reference
                     FP.emit('plugin-status', { connected: false });
+                    this.sendToIframe({ source: 'figpal-extension', type: 'plugin-status', data: { connected: false } });
                 }
 
                 // 3. Send Ping (if we think we are connected)
@@ -132,6 +153,13 @@
             }, 1000); // Check faster (1s) for responsive status, but throttle scan
 
             console.log('FigPal: Plugin bridge initialized.');
+        },
+
+        sendToIframe(msg) {
+            const iframe = document.getElementById('figpal-chat-iframe');
+            if (iframe && iframe.contentWindow) {
+                iframe.contentWindow.postMessage(msg, '*');
+            }
         },
 
         sendHandshake() {
@@ -223,6 +251,11 @@
         sendCredentials(credentials) {
             // credentials: { apiKey, provider, model }
             this.sendToPlugin({
+                source: 'figpal-extension',
+                type: 'set-credentials',
+                data: credentials
+            });
+            this.sendToIframe({
                 source: 'figpal-extension',
                 type: 'set-credentials',
                 data: credentials

@@ -507,6 +507,18 @@ figma.ui.onmessage = async (msg) => {
         }
     }
 
+    if (type === 'execute-tool') {
+        const { toolName, args, toolCallId } = data;
+        try {
+            console.log(`FigPal Bridge: Executing local tool ${toolName}`, args);
+            const result = await executeTool(toolName, args);
+            figma.ui.postMessage({ type: 'tool-result', id, data: { toolCallId, result } });
+        } catch (err) {
+            console.error('FigPal Bridge: Tool execution error:', err.message);
+            figma.ui.postMessage({ type: 'tool-result', id, data: { toolCallId, error: err.message } });
+        }
+    }
+
     if (type === 'ai-request') {
         // Use provided credentials OR fallback to memory
         const { text, history, systemPrompt } = data;
@@ -583,6 +595,30 @@ figma.ui.onmessage = async (msg) => {
 // ─── HELPER FUNCTIONS ───────────────────────────────────────────────
 
 async function executeTool(name, args) {
+    if (name === 'figma_execute') {
+        return new Promise((resolve, reject) => {
+            try {
+                const wrappedCode = "(async function() {\n" + args.code + "\n})()";
+                const timeoutMs = args.timeout || 5000;
+                const timeoutPromise = new Promise((_, r) => setTimeout(() => r(new Error('Timeout ' + timeoutMs + 'ms')), timeoutMs));
+                let codePromise;
+                try {
+                    codePromise = eval(wrappedCode);
+                } catch (syntaxError) {
+                    return reject(new Error('Syntax error: ' + (syntaxError.message || String(syntaxError))));
+                }
+                Promise.race([codePromise, timeoutPromise])
+                    .then(res => resolve(res !== undefined ? res : "Execution completed successfully"))
+                    .catch(e => reject(new Error(e.message || String(e))));
+            } catch (err) {
+                reject(new Error(err.message || String(err)));
+            }
+        });
+    }
+    if (name === 'get_selection_info') {
+        const selection = figma.currentPage.selection.slice(0, 50).map(n => simplifyNode(n));
+        return JSON.stringify(selection);
+    }
     if (name === 'rename_node') {
         const node = args.id ? figma.getNodeById(args.id) : figma.currentPage.selection[0];
         if (node) {
