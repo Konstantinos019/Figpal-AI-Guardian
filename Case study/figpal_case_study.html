@@ -150,12 +150,17 @@
         <div class="caption">High-speed orchestration: Leveraging AI to bridge the gap between design vision and
             technical execution.</div>
 
-        <h2 id="next-steps">Next Steps</h2>
-        <p>Our journey doesn't end with the hackathon. As a team, we are committed to the continued evolution of the
-            FigPal Guardian, refining the intercessor logic and expanding the "Collective Memory" capabilities through
-            real-world stress testing.</p>
+        <h2 id="next-steps">Next Steps & Future Alternative</h2>
+        <p>During the hackathon, Figma had zero native support for AI agents directly in the canvas. In response, the design and developer communities did what they do best: hacked their way to getting what they wanted. Inspired by this experience, I independently built and released <a href="https://github.com/Konstantinos019/figma-agent-embed" target="_blank" style="color: var(--accent); text-decoration: underline; font-weight: 600;">Figma Agent Embed</a>—the next, fully production-ready evolution of this concept.</p>
 
-        <hr style="border: 0; border-top: 1px solid var(--border); margin: 4rem 0;">
+        <p>Since the project's inception, Figma has released its own native canvas AI agent. While their native solution will continue to improve, its eventual pricing and cost models remain uncertain. <strong>Figma Agent Embed</strong> stands as a powerful, open-source alternative. Instead of being locked into a single provider, it lets you bypass sandbox limitations and plug your existing AI subscriptions (like Claude, OpenAI, or local agents) right inside your Figma workspace.</p>
+
+        <div class="full-width" style="margin-top: 2rem;">
+            <video autoplay muted playsinline loop style="width: 100%; border-radius: 8px; box-shadow: 0 20px 40px rgba(0,0,0,0.15);">
+                <source src="figma_agent_embed_demo.mp4" type="video/mp4">
+            </video>
+            <div class="caption">Figma Agent Embed in Action: A specialized patch of the Figma Model Context Protocol (MCP) enabling you to orchestrate opencode or any other agent directly through your terminal and interact with it seamlessly inside the design canvas.</div>
+        </div>
     </article>
 
     <!-- Modular Mascot Components -->
@@ -173,6 +178,15 @@
 
     <!-- Customization Panel Overlay (Populated by panel.js) -->
     <div id="figpal-panel-overlay" class="figpal-panel-overlay"></div>
+
+    <!-- Video Lightbox Overlay -->
+    <div id="video-lightbox" class="lightbox">
+        <span class="lightbox-close">&times;</span>
+        <div class="lightbox-content">
+            <video id="lightbox-video" controls autoplay playsinline loop></video>
+            <img id="lightbox-image" style="display: none; max-width: 100%; max-height: 85vh; object-fit: contain;" alt="Full size view">
+        </div>
+    </div>
 
     <footer>
         <p>&copy; 2026 Konstantinos Dimitropoulos · Built with Vibe Coding</p>

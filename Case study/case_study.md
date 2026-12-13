@@ -44,3 +44,10 @@ We utilized **"How Might We" (HMW)** frameworks and conducted a deep-dive discov
 - **The "Cold Start" Facilitation:** Acting as a "Vibe Coding" bridge is a force multiplier for team velocity.
 - **Proactive vs. Reactive AI:** "Agentic" workflows (Guardian) are superior to simple chatbots for shaping decisions.
 - **Technical Creativity:** Overcoming sandbox limits through external orchestration (Chrome Extension) provides stability for modern LLM usage.
+
+### 12. Next Steps & Open Source Alternative: Figma Agent Embed
+During the hackathon, Figma had zero native support for AI agents on the canvas. The design and developer community did what they do best: hacked their way to getting what they wanted. Inspired by this experience, I independently built and released **[Figma Agent Embed](https://github.com/Konstantinos019/figma-agent-embed)** as the next, production-ready iteration of this system.
+
+Since then, Figma has released its own native canvas AI agent. While their native solution will continue to improve, its pricing models remain uncertain. **Figma Agent Embed** stands as a powerful, open-source alternative—enabling designers to bypass sandbox limitations and run their existing local or remote AI subscriptions (like Claude, OpenAI, or terminal-based agents like `opencode`) right inside their Figma canvas.
+
+This includes a specialized patch of the Figma Model Context Protocol (MCP) enabling you to orchestrate `opencode` or any other agent directly through your terminal, interacting with it seamlessly inside the design canvas (`figma_agent_embed_demo.mp4`).
